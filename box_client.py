@@ -1,0 +1,181 @@
+"""
+Box memory store for Holly, accessed ONLY through the Box Sprites connector
+gateway. The Box credential lives in Fly.io's org database and is attached by the
+gateway — it is never returned to, or stored on, the Sprite.
+
+Gateway shape (from Fly docs):
+  Sprites 2: http://sprite.internal/v1/gateway/box/<connection_id>/<box-path>
+  Sprites 1: https://api.sprites.dev/v1/gateway/box/<connection_id>/<box-path>
+
+BOX_GATEWAY_BASE should be set to everything up to and including <connection_id>,
+exactly as shown in the connector's "API Usage" panel. Example:
+  https://api.sprites.dev/v1/gateway/box/conn_01abc
+
+Box API paths:
+  api.box.com  -> /2.0/...            (list, folder, read, search)
+  upload.box.com -> /api/2.0/files/content   (multipart upload)
+
+If BOX_GATEWAY_BASE is empty (e.g. running locally with no keys), we transparently
+fall back to a local JSON store so the app is fully demoable offline.
+"""
+import os
+import json
+import time
+import requests
+
+GATEWAY = os.environ.get("BOX_GATEWAY_BASE", "").strip().rstrip("/")
+HOLLY_FOLDER = os.environ.get("BOX_FOLDER_NAME", "Holly")
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+os.makedirs(DATA_DIR, exist_ok=True)
+
+
+class LocalMemory:
+    """Zero-key fallback store (JSON file on the Sprite's persistent disk)."""
+    live = False
+    backend = "local"
+
+    def __init__(self):
+        self.path = os.path.join(DATA_DIR, "notes.json")
+        if not os.path.exists(self.path):
+            with open(self.path, "w") as f:
+                json.dump([], f)
+
+    def _load(self):
+        try:
+            with open(self.path) as f:
+                return json.load(f)
+        except Exception:
+            return []
+
+    def _save(self, notes):
+        with open(self.path, "w") as f:
+            json.dump(notes, f, indent=2)
+
+    def list_notes(self):
+        return [{"id": n["id"], "title": n["title"], "created_at": n.get("created_at")}
+                for n in self._load()]
+
+    def save_note(self, title, content):
+        notes = self._load()
+        nid = str(int(time.time() * 1000))
+        notes.append({"id": nid, "title": title, "content": content, "created_at": time.time()})
+        self._save(notes)
+        return {"id": nid, "title": title}
+
+    def read_note(self, title):
+        for n in self._load():
+            if n["title"].lower() == title.lower():
+                return n
+        return None
+
+    def search(self, q):
+        q = q.lower()
+        return [{"id": n["id"], "title": n["title"]}
+                for n in self._load()
+                if q in n["title"].lower() or q in n["content"].lower()]
+
+
+class BoxMemory:
+    """Box-backed memory. Degrades to LocalMemory on any failure."""
+    def __init__(self):
+        self.gateway = GATEWAY
+        self.local = LocalMemory()
+        self.live = bool(self.gateway)
+        self.backend = "box" if self.gateway else "local"
+        self.folder_id = None
+        self.folder_cache = os.path.join(DATA_DIR, ".box_folder.json")
+        if self.live:
+            try:
+                self.folder_id = self._ensure_folder()
+            except Exception as e:  # noqa: BLE001
+                print(f"[box] folder ensure failed, falling back to local: {e}")
+                self.live = False
+                self.backend = "local"
+
+    def _api(self, method, path, **kw):
+        url = f"{self.gateway}/{path.lstrip('/')}"
+        return requests.request(method, url, timeout=20, **kw)
+
+    def _ensure_folder(self):
+        if os.path.exists(self.folder_cache):
+            try:
+                with open(self.folder_cache) as f:
+                    return json.load(f)["id"]
+            except Exception:
+                pass
+        r = self._api("GET", "2.0/folders/0/items?limit=100&fields=id,name,type")
+        r.raise_for_status()
+        for e in r.json().get("entries", []):
+            if e.get("type") == "folder" and e.get("name") == HOLLY_FOLDER:
+                fid = e["id"]
+                with open(self.folder_cache, "w") as f:
+                    json.dump({"id": fid}, f)
+                return fid
+        r = self._api("POST", "2.0/folders", json={"name": HOLLY_FOLDER, "parent": {"id": "0"}})
+        r.raise_for_status()
+        fid = r.json()["id"]
+        with open(self.folder_cache, "w") as f:
+            json.dump({"id": fid}, f)
+        return fid
+
+    def list_notes(self):
+        if not self.live:
+            return self.local.list_notes()
+        try:
+            fid = self.folder_id or self._ensure_folder()
+            r = self._api("GET", f"2.0/folders/{fid}/items?limit=100&fields=id,name,type,created_at")
+            r.raise_for_status()
+            return [{"id": e["id"], "title": e["name"].removesuffix(".txt"),
+                     "created_at": e.get("created_at")}
+                    for e in r.json().get("entries", []) if e.get("type") == "file"]
+        except Exception as e:  # noqa: BLE001
+            print(f"[box] list failed, local fallback: {e}")
+            return self.local.list_notes()
+
+    def save_note(self, title, content):
+        if not self.live:
+            return self.local.save_note(title, content)
+        try:
+            fid = self.folder_id or self._ensure_folder()
+            files = {
+                "attributes": (None, json.dumps({"name": f"{title}.txt", "parent": {"id": fid}})),
+                "file": (f"{title}.txt", content, "text/plain"),
+            }
+            r = self._api("POST", "api/2.0/files/content", files=files)
+            r.raise_for_status()
+            return {"id": r.json()["entries"][0]["id"], "title": title}
+        except Exception as e:  # noqa: BLE001
+            print(f"[box] save failed, local fallback: {e}")
+            return self.local.save_note(title, content)
+
+    def read_note(self, title):
+        if not self.live:
+            return self.local.read_note(title)
+        try:
+            fid = self.folder_id or self._ensure_folder()
+            r = self._api("GET", f"2.0/folders/{fid}/items?limit=100&fields=id,name,type")
+            r.raise_for_status()
+            target = None
+            for e in r.json().get("entries", []):
+                if e.get("type") == "file" and e.get("name") == f"{title}.txt":
+                    target = e["id"]
+                    break
+            if not target:
+                return None
+            r = self._api("GET", f"2.0/files/{target}/content")
+            r.raise_for_status()
+            return {"id": target, "title": title, "content": r.text}
+        except Exception as e:  # noqa: BLE001
+            print(f"[box] read failed, local fallback: {e}")
+            return self.local.read_note(title)
+
+    def search(self, q):
+        if not self.live:
+            return self.local.search(q)
+        try:
+            r = self._api("GET", f"2.0/search?query={requests.utils.quote(q)}&limit=20&fields=id,name,type")
+            r.raise_for_status()
+            return [{"id": e["id"], "title": e["name"].removesuffix(".txt")}
+                    for e in r.json().get("entries", []) if e.get("type") == "file"]
+        except Exception as e:  # noqa: BLE001
+            return self.local.search(q)

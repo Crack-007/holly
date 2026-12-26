@@ -1,0 +1,8 @@
+# Secrets — never commit these
+deploy_key
+.env.sprite
+.env
+__pycache__/
+*.pyc
+.venv/
+data/notes.json
