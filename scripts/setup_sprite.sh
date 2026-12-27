@@ -40,6 +40,15 @@ else
   echo "   Copy .env.sprite.example to .env.sprite and add your Box connector URL."
 fi
 
+# Defaults for optional vars (script runs with `set -u`)
+: "${BOX_GATEWAY_BASE:=}"
+: "${BOX_FOLDER_NAME:=Holly}"
+: "${LLM_GATEWAY_BASE:=}"
+: "${LLM_MODEL:=gpt-4o-mini}"
+: "${LLM_PROVIDER:=}"
+: "${LLM_CHAT_PATH:=}"
+: "${SPRITE_PUBLIC_URL:=}"
+
 # --- Python venv + deps ------------------------------------------------------
 if [ ! -d .venv ]; then
   python3 -m venv .venv
