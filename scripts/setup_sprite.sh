@@ -62,11 +62,26 @@ PORT="${PORT:-8080}"
 
 if command -v sprite-env >/dev/null 2>&1; then
   echo "🟣 sprite-env detected — registering Holly as a Sprite service"
-  sprite-env service remove holly >/dev/null 2>&1 || true
-  sprite-env service add holly -- env PORT="$PORT" BOX_GATEWAY_BASE="$BOX_GATEWAY_BASE" \
-    BOX_FOLDER_NAME="$BOX_FOLDER_NAME" LLM_GATEWAY_BASE="$LLM_GATEWAY_BASE" \
-    LLM_MODEL="$LLM_MODEL" LLM_PROVIDER="$LLM_PROVIDER" LLM_CHAT_PATH="$LLM_CHAT_PATH" \
-    SPRITE_PUBLIC_URL="$SPRITE_PUBLIC_URL" "$APP_CMD"
+  APP_BIN="$(pwd)/.venv/bin/python"
+  APP_ARGS="$(pwd)/app.py"
+  if sprite-env services list >/dev/null 2>&1; then
+    # Sprites 2 API: --cmd takes the binary only, args/env are comma-separated.
+    sprite-env services delete holly >/dev/null 2>&1 || true
+    sprite-env service remove holly >/dev/null 2>&1 || true
+    sprite-env services create holly \
+      --cmd "$APP_BIN" \
+      --args "$APP_ARGS" \
+      --env "PORT=$PORT,BOX_GATEWAY_BASE=$BOX_GATEWAY_BASE,BOX_FOLDER_NAME=$BOX_FOLDER_NAME,LLM_GATEWAY_BASE=$LLM_GATEWAY_BASE,LLM_MODEL=$LLM_MODEL,LLM_PROVIDER=$LLM_PROVIDER,LLM_CHAT_PATH=$LLM_CHAT_PATH,SPRITE_PUBLIC_URL=$SPRITE_PUBLIC_URL" \
+      --dir "$(pwd)" \
+      --http-port "$PORT"
+  else
+    # Sprites 1 legacy shim: binary and its args must be separate argv entries.
+    sprite-env service remove holly >/dev/null 2>&1 || true
+    sprite-env service add holly -- env PORT="$PORT" BOX_GATEWAY_BASE="$BOX_GATEWAY_BASE" \
+      BOX_FOLDER_NAME="$BOX_FOLDER_NAME" LLM_GATEWAY_BASE="$LLM_GATEWAY_BASE" \
+      LLM_MODEL="$LLM_MODEL" LLM_PROVIDER="$LLM_PROVIDER" LLM_CHAT_PATH="$LLM_CHAT_PATH" \
+      SPRITE_PUBLIC_URL="$SPRITE_PUBLIC_URL" "$APP_BIN" "$APP_ARGS"
+  fi
 elif command -v systemctl >/dev/null 2>&1 && [ -d /etc/systemd/system ]; then
   echo "🟣 systemd detected — writing a unit"
   cat >/etc/systemd/system/holly.service <<EOF
@@ -105,5 +120,5 @@ for i in $(seq 1 20); do
   fi
   sleep 1
 done
-echo "❌ health check failed — see holly.log / service logs"
+echo "❌ health check failed — see /.sprite/logs/services/holly.log (sprite-env) or holly.log (nohup)"
 exit 1
