@@ -64,8 +64,10 @@ sprite exec -- bash -c 'cd ~ && GIT_SSH_COMMAND="ssh -i ~/holly/deploy_key -o Id
 
 1. Fly dashboard → your org → **Sprites → Connectors → Add connector → Box**.
 2. Authorize Box (it needs read+write; the Fly connector grants `root_readwrite`).
-3. **Grant access** to your Sprite: restrict by name prefix `holly` (deny-by-default
-   means a connector with no policy refuses every Sprite).
+3. **Grant access** to your Sprite: restrict by name prefix matching your Sprite's
+   name (e.g. the deployed Holly Sprite is `holly-one`, so the prefix is
+   `holly-one`; deny-by-default means a connector with no policy refuses every
+   Sprite). Leave **Labels** blank.
 4. Open the Box connector's **API Usage** panel. Copy the gateway base URL — it
    already contains your connection id. It looks like:
 
@@ -82,17 +84,31 @@ sprite exec -- bash -c 'cd ~ && GIT_SSH_COMMAND="ssh -i ~/holly/deploy_key -o Id
    # edit .env.sprite and paste BOX_GATEWAY_BASE=...  (no token needed!)
    ```
 
-## 4. (Optional) Add an LLM connector — makes Holly chatty
+## 4. Add an LLM connector — makes Holly chatty (deployed: OpenRouter)
 
-Add e.g. **OpenAI / Ollama / OpenRouter** as a connector, grant it to the Sprite,
-and set in `.env.sprite`:
+Holly's deployed brain is an **OpenRouter** Sprites connector. In the Fly
+dashboard add OpenRouter (use the *Managed by Sprites* one-click enable if your
+org offers it; otherwise create a free OpenRouter key at
+<https://openrouter.ai/keys> — set its credit limit to 0 — and paste it into
+Fly's "Add OpenRouter API key" form only, never into the Sprite). Grant access
+by the exact Sprite name prefix, labels blank.
+
+The connector's usage snippet posts to `<gateway>/v1/chat/completions`. Its
+example model is paid, so for a $0 deployment use OpenRouter's free router.
+Inside the Sprite, `sprite-env connectors find openrouter` prints your exact
+gateway base URL; in `.env.sprite` set:
 
 ```
-LLM_GATEWAY_BASE=https://api.sprites.dev/v1/gateway/openai/<connection_id>/v1
-LLM_MODEL=gpt-4o-mini
+LLM_GATEWAY_BASE=http://sprite.internal/v1/gateway/openrouter/<connection_id>
+LLM_MODEL=openrouter/free
+LLM_PROVIDER=openai
+LLM_CHAT_PATH=/v1/chat/completions
 ```
 
-Leave these blank to run the built-in **mock elf** (fully functional, zero keys).
+(Sprites 1 equivalent base: `https://api.sprites.dev/v1/gateway/openrouter/<connection_id>`.)
+Note commands (`remember/list/read/search`) stay deterministic — the LLM only
+powers free chat and help, and Holly falls back to the built-in **mock elf** if
+the model is unreachable. Leave the LLM lines blank to run mock-only.
 
 ## 5. Install + run
 
@@ -108,9 +124,14 @@ Sprite service on `0.0.0.0:8080`. It probes `/api/health` and prints the URL.
 
 ## 6. Verify the connector is live
 
-Open the app → the status bar shows **🟢 Box connector: LIVE**. Say
+Open the app → the status bar shows **🟢 Box connector: LIVE** and
+**🟢 LLM connector: LIVE** (or check `curl http://127.0.0.1:8080/api/status`
+inside the Sprite → both `"live":true`). Say
 `remember the eggnog is in the fridge` and `list notes`; the note appears in the
-**Holly** folder of your Box account. The Sprite's disk never holds your Box token.
+**Holly** folder of your Box account. Then ask a free-form question like
+`tell me a short christmas joke` — that reply comes from the OpenRouter
+connector model, proving the LLM path too. Neither provider key ever touches
+the Sprite's disk.
 
 ## 7. Submit
 
