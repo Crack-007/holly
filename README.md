@@ -36,6 +36,10 @@ connector**, so no model key touches the Sprite either.
 - 📝 **Remember** — `remember the eggnog is in the fridge` saves a note to the
   **Holly** folder in your Box account, via the connector.
 - 📂 **List / read / search** your notes — all served from Box through the gateway.
+- ✏️ **Edit / append** — `edit <title>: <new text>` replaces a note's text and
+  `append to <title>: <extra line>` adds to it; both upload a new Box version
+  through the gateway. (You can also edit the `.txt` directly in Box's web UI —
+  Holly reads the latest version back.)
 - 📦 **Box Vault panel** shows what's stored, live, from the connector.
 
 ## Quick start (local, no keys)

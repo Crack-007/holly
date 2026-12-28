@@ -65,6 +65,16 @@ class LocalMemory:
         self._save(notes)
         return {"id": nid, "title": title}
 
+    def update_note(self, title, content, append=False):
+        notes = self._load()
+        for n in notes:
+            if n["title"].lower() == title.lower():
+                n["content"] = (n["content"].rstrip() + "\n" + content.strip()) if append else content
+                n["updated_at"] = time.time()
+                self._save(notes)
+                return {"id": n["id"], "title": n["title"], "content": n["content"]}
+        return None
+
     def read_note(self, title):
         for n in self._load():
             if n["title"].lower() == title.lower():
@@ -230,6 +240,25 @@ class BoxMemory:
         except Exception as e:  # noqa: BLE001
             print(f"[box] save failed, local fallback: {e}")
             return self.local.save_note(title, content)
+
+    def update_note(self, title, content, append=False):
+        """Replace a note's content, or append to it, as a new Box version."""
+        if not self.live:
+            self._try_live()
+        if not self.live:
+            return self.local.update_note(title, content, append=append)
+        try:
+            final = content
+            if append:
+                existing = self.read_note(title)
+                if not existing:
+                    return None
+                final = existing.get("content", "").rstrip() + "\n" + content.strip()
+            res = self.save_note(title, final)
+            return {**res, "content": final}
+        except Exception as e:  # noqa: BLE001
+            print(f"[box] update failed: {e}")
+            return None
 
     def read_note(self, title):
         if not self.live:

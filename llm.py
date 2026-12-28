@@ -22,7 +22,8 @@ SYSTEM = (
     "(a hardware-isolated Linux computer). You help the user organize their life and "
     "you sync their notes to Box through a Sprites connector, so the Box key never "
     "touches the Sprite. You are festive, concise, and a little silly. Keep replies "
-    "short, warm, and useful. You can save notes, list notes, read notes, and search them."
+    "short, warm, and useful. You can save notes, list notes, read notes, search them, "
+    "edit a note's text, and append lines to a note."
 )
 
 
@@ -50,7 +51,8 @@ class MockElf:
         if any(w in t for w in ["help", "commands", "what can you", "how do i"]):
             return ("Ho ho hold on! I can: 📝 remember things (\"remember <anything>\"), "
                     "📂 list your notes (\"list notes\"), 🔎 read a note (\"read <title>\"), "
-                    "and 🔍 search (\"search <word>\"). Everything I save rides to Box via the "
+                    "🔍 search (\"search <word>\"), ✏️ edit a note (\"edit <title>: <new text>\"), "
+                    "and ➕ append to a note (\"append to <title>: <extra line>\"). Everything I save rides to Box via the "
                     "Sprites connector — the credential stays off the Sprite.")
         return ("*adjusts tiny Santa hat* 🎅 I'm in demo mode (no LLM connector wired yet), "
                 "so I'm a simple elf. Wire an LLM connector — OpenAI, Ollama, OpenRouter, "

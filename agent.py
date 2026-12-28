@@ -28,6 +28,12 @@ class Holly:
             return ("save", title, content)
         if re.search(r"(?i)\b(list|show|what)\b.*\b(notes|remember|saved|memory)\b", low) or low.strip() in ("notes", "list notes", "show notes"):
             return ("list", None, None)
+        m = re.match(r"(?i)append(?:\s+to)?(?:\s+note)?\s+(.+?)\s*:\s*(.+)", t, flags=re.S)
+        if m:
+            return ("append", m.group(1).strip().rstrip("."), m.group(2).strip())
+        m = re.match(r"(?i)(?:edit|update|change)(?:\s+note)?\s+(.+?)\s*:\s*(.+)", t, flags=re.S)
+        if m:
+            return ("edit", m.group(1).strip().rstrip("."), m.group(2).strip())
         if re.search(r"(?i)\b(read|open|get|load)\b.*\bnote\b", low) or re.match(r"(?i)(read|open|get|load)\s+(?:note\s+)?(.+)", t):
             mm = re.match(r"(?i)(read|open|get|load)\s+(?:note\s+)?(.+)", t)
             if mm:
@@ -38,6 +44,15 @@ class Holly:
         if re.search(r"(?i)\b(help|commands|what can you do)\b", low):
             return ("help", None, None)
         return ("chat", None, text)
+
+    def _resolve_title(self, title):
+        """Best partial-match note title for a fragment (read/edit/append)."""
+        candidates = self.memory.search(title)
+        if not candidates:
+            candidates = [n for n in self.memory.list_notes()
+                          if title.lower() in n["title"].lower()
+                          or n["title"].lower() in title.lower()]
+        return candidates[0]["title"] if candidates else None
 
     def respond(self, user_text, history=None):
         intent, title, content = self._intent(user_text)
@@ -61,16 +76,29 @@ class Holly:
             return {"reply": f"📂 What's in your Holly vault ({self.memory.backend}):\n{lines}",
                     "tool": "list_notes", "notes": notes}
 
+        if intent in ("edit", "append"):
+            actual = self._resolve_title(title)
+            if not actual:
+                return {"reply": f"🔍 No note matching \"{title}\" in the vault. Try `list notes`.",
+                        "tool": f"{intent}_note", "notes": self.memory.list_notes()}
+            res = self.memory.update_note(actual, content, append=(intent == "append"))
+            if not res:
+                return {"reply": f"🧦 Couldn't update \"{actual}\" just now. Try `list notes`.",
+                        "tool": f"{intent}_note", "notes": self.memory.list_notes()}
+            verb = "Appended to" if intent == "append" else "Updated"
+            return {
+                "reply": f"✏️ {verb} in Box via the Sprites connector! ({self.memory.backend}) "
+                         f"Title: \"{actual}\". A new version now lives in the Holly folder.",
+                "tool": f"{intent}_note",
+                "notes": self.memory.list_notes(),
+            }
+
         if intent == "read":
             # Resolve the best partial match rather than requiring an exact title.
-            candidates = self.memory.search(title)
-            if not candidates:
-                candidates = [n for n in self.memory.list_notes()
-                              if title.lower() in n["title"].lower() or n["title"].lower() in title.lower()]
-            if not candidates:
+            best = self._resolve_title(title)
+            if not best:
                 return {"reply": f"🔍 No note matching \"{title}\" in the vault. Try `list notes`.",
                         "tool": "read_note", "notes": self.memory.list_notes()}
-            best = candidates[0]["title"]
             n = self.memory.read_note(best)
             if not n:
                 return {"reply": f"🔍 Found \"{best}\" but couldn't open it. Try `list notes`.",
