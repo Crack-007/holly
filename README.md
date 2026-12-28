@@ -12,6 +12,9 @@ point of a Sprites connector: **the key stays off the Sprite.** Her free-form
 chat runs on an LLM reached the same way, through an **OpenRouter Sprites
 connector**, so no model key touches the Sprite either.
 
+**Live demo:** https://holly-one-cajym.sprites.app — public, no login.
+(Public-demo rules: fake test notes only, please — never real secrets.)
+
 <img alt="ugly sweater" src="https://fly.io/phx/images/og/sprites-ecosystem-5e531d281921213cdb3a633bca2812d1.jpg" width="0" height="0" />
 
 ## Why this wins Hack-mas
