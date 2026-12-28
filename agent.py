@@ -46,13 +46,26 @@ class Holly:
         return ("chat", None, text)
 
     def _resolve_title(self, title):
-        """Best partial-match note title for a fragment (read/edit/append)."""
-        candidates = self.memory.search(title)
-        if not candidates:
-            candidates = [n for n in self.memory.list_notes()
-                          if title.lower() in n["title"].lower()
-                          or n["title"].lower() in title.lower()]
-        return candidates[0]["title"] if candidates else None
+        """Best partial-match note title for a fragment (read/edit/append).
+
+        Trust the Holly folder listing first (exact, then prefix, then
+        substring); Box full-text search is relevance-ordered and can rank a
+        loose word match above the intended note, so it is only a fallback.
+        """
+        frag = title.strip().lower()
+        notes = self.memory.list_notes()
+        for n in notes:
+            if n["title"].lower() == frag:
+                return n["title"]
+        for n in notes:
+            if n["title"].lower().startswith(frag):
+                return n["title"]
+        for n in notes:
+            t = n["title"].lower()
+            if frag in t or t in frag:
+                return n["title"]
+        found = self.memory.search(title)
+        return found[0]["title"] if found else None
 
     def respond(self, user_text, history=None):
         intent, title, content = self._intent(user_text)
